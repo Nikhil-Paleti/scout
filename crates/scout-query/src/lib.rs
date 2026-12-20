@@ -10,6 +10,7 @@ pub mod files;
 pub mod filters;
 pub mod plan;
 pub mod regions;
+pub mod related;
 mod symbols;
 
 use std::collections::{BTreeMap, HashSet};
@@ -52,6 +53,9 @@ pub struct SearchOptions {
     pub max_file_hits: usize,
     /// Cap on bytes of line text returned per hit.
     pub max_line_bytes: usize,
+    /// Cap on line hits from one file, so one huge file can't flood the
+    /// results. 0: no cap.
+    pub max_per_file: usize,
 }
 
 impl Default for SearchOptions {
@@ -69,6 +73,7 @@ impl Default for SearchOptions {
             paths: true,
             max_file_hits: 50,
             max_line_bytes: 2000,
+            max_per_file: 100,
         }
     }
 }
@@ -116,6 +121,8 @@ pub struct SearchStats {
     pub first_hit: Option<Duration>,
     /// Symbol search ran while some segments still lack symbols.
     pub symbols_incomplete: bool,
+    /// Files that had more line hits than `max_per_file`.
+    pub capped_files: usize,
 }
 
 pub struct CTerm {
@@ -529,10 +536,16 @@ pub(crate) fn path_rank(p: &str, near: Option<&str>) -> u32 {
     1000 + is_lowrank(p) * 8 - near_bonus.min(100) * 4
 }
 
-/// Ranks candidate files by `path_rank`, path order otherwise.
-fn rank(paths: &mut [(u32, String)], near: Option<&str>) {
+/// Ranks candidate files: ones that define a searched name first (as Code
+/// Search does), then by `path_rank`, path order otherwise.
+fn rank(paths: &mut [(u32, String)], near: Option<&str>, defines: &HashSet<String>) {
     for (score, p) in paths.iter_mut() {
-        *score = path_rank(p, near);
+        *score = path_rank(p, near)
+            + if defines.contains(p.as_str()) {
+                0
+            } else {
+                10_000
+            };
     }
     paths.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 }
@@ -661,8 +674,19 @@ pub fn search(
             .collect()
     });
     let cands: Vec<(u32, String)> = per_seg.into_iter().flatten().collect();
+    let defines = if index.manifest.symbols {
+        let names: Vec<&str> = compiled
+            .positive_content
+            .iter()
+            .filter(|&&i| compiled.terms[i].kind != TermKind::Comment)
+            .map(|&i| parsed.terms[i].pattern.as_str())
+            .collect();
+        symbols::defining_files(index, &names)
+    } else {
+        HashSet::new()
+    };
     run(
-        root, cands, &compiled, opts, &pool, &mut stats, t0, false, emit,
+        root, cands, &compiled, opts, &pool, &mut stats, t0, false, &defines, emit,
     );
     Ok(stats)
 }
@@ -699,7 +723,16 @@ pub fn search_unindexed(
         .collect();
     stats.live_files = paths.len() as u64;
     run(
-        root, cands, &compiled, opts, &pool, &mut stats, t0, true, emit,
+        root,
+        cands,
+        &compiled,
+        opts,
+        &pool,
+        &mut stats,
+        t0,
+        true,
+        &HashSet::new(),
+        emit,
     );
     Ok(stats)
 }
@@ -749,10 +782,11 @@ fn run(
     stats: &mut SearchStats,
     t0: Instant,
     read_whole: bool,
+    defines: &HashSet<String>,
     emit: &mut dyn FnMut(&Hit) -> bool,
 ) {
     stats.candidates = cands.len();
-    rank(&mut cands, opts.near.as_deref());
+    rank(&mut cands, opts.near.as_deref(), defines);
     stats.candidate_time = t0.elapsed().saturating_sub(stats.plan_time);
     let max = opts.max_matches.max(1);
     let lines_wanted = !c.positive_content.is_empty();
@@ -862,6 +896,11 @@ fn run(
         while start < cands.len() && !halt.load(Ordering::Relaxed) {
             let end = (start + chunk).min(cands.len());
             let remaining = max.saturating_sub(stats.matches).max(1);
+            // One more than the cap, to tell a capped file from a full one.
+            let per_file = match opts.max_per_file {
+                0 => remaining,
+                n => remaining.min(n + 1),
+            };
             let results: Vec<FileResult> = pool.install(|| {
                 cands[start..end]
                     .par_iter()
@@ -873,15 +912,19 @@ fn run(
                             };
                         }
                         FileResult {
-                            hits: file_lines(root, rel, c, opts, remaining, read_whole),
+                            hits: file_lines(root, rel, c, opts, per_file, read_whole),
                             searched: true,
                         }
                     })
                     .collect()
             });
-            for r in results {
+            for mut r in results {
                 if r.searched {
                     stats.files_searched += 1;
+                }
+                if opts.max_per_file > 0 && r.hits.len() > opts.max_per_file {
+                    r.hits.truncate(opts.max_per_file);
+                    stats.capped_files += 1;
                 }
                 for h in &r.hits {
                     if !push(h, stats, &mut matched) {

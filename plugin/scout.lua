@@ -45,6 +45,10 @@ cmd("ScoutLink", function(a)
   require("scout.link").copy(a.line1, a.line2)
 end, { range = true, desc = "Scout: copy a link to this line at the current commit" })
 
+cmd("ScoutRelated", function()
+  scout().related()
+end, { desc = "Scout: header, source, test and BUILD target of this file" })
+
 cmd("ScoutIndex", function(a)
   require("scout.daemon").index(require("scout.util").root(), a.args == "rebuild")
 end, {

@@ -10,6 +10,7 @@ Plain terms need no quotes: `scout calls launch -file:test`. Quote anything the 
 | `scout sym NAME [FILTERS]` | definitions, same as `scout 'sym:NAME'` |
 | `scout calls NAME [FILTERS]` | call sites, same as `scout 'calls:NAME'` |
 | `scout refs NAME [FILTERS]` | whole-word uses |
+| `scout related FILE [--json]` | its header, source, test and BUILD target |
 | `scout build` | build the index in the foreground |
 | `scout status [--json]` | index and updater state |
 | `scout serve` | start the background updater |
@@ -23,6 +24,7 @@ Plain terms need no quotes: `scout calls launch -file:test`. Quote anything the 
 | `-l` | matching file names only |
 | `-C N`, `-A N`, `-B N` | context lines |
 | `-m N` | at most N hits (default 5000) |
+| `--max-per-file N` | at most N line hits per file (default 100, `0` for no cap) |
 | `-F`, `-w` | fixed string, whole word |
 | `-s`, `-i`, `-S` | case sensitive, insensitive (default), smart |
 | `--no-file-hits` | contents only, no file-name hits |
@@ -39,7 +41,7 @@ Plain terms need no quotes: `scout calls launch -file:test`. Quote anything the 
 | `symbol`, `in` | symbol name; enclosing function of a call |
 | `before`, `after` | context lines, with `-C` |
 
-The summary has `matches`, `files`, `file_hits`, `truncated`, `elapsed_ms` and `index_status` (`ready`, or `building` while the first index builds).
+The summary has `matches`, `files`, `file_hits`, `truncated`, `capped_files` (files cut at `--max-per-file`, when any), `elapsed_ms` and `index_status` (`ready`, or `building` while the first index builds).
 
 | Exit code | Means |
 |---|---|

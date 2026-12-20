@@ -69,7 +69,6 @@ pub struct BuildStats {
     pub bytes_indexed: u64,
     pub skipped_large: u64,
     pub skipped_binary: u64,
-    pub skipped_minified: u64,
     pub skipped_unreadable: u64,
     pub batches: u64,
     pub index_bytes: u64,
@@ -342,7 +341,6 @@ pub fn build_full(root: &Path, dir: &Path, opts: &BuildOptions) -> Result<BuildS
                 }
                 Ok(Extracted::Skipped(Skip::TooLarge)) => stats.skipped_large += 1,
                 Ok(Extracted::Skipped(Skip::Binary)) => stats.skipped_binary += 1,
-                Ok(Extracted::Skipped(Skip::Minified)) => stats.skipped_minified += 1,
                 Err(_) => stats.skipped_unreadable += 1,
             }
         }

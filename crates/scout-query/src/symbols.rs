@@ -1,6 +1,6 @@
 //! `sym:` and `calls:` search over the symbol sidecars.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
@@ -330,4 +330,43 @@ fn find_word(hay: &[u8], w: &[u8]) -> Option<usize> {
         i += 1;
     }
     None
+}
+
+/// Paths of files that define one of `names` (any kind but a call). Each
+/// name is looked up as written and as lower, Capitalized and UPPER case,
+/// a few binary searches per segment, so it's cheap enough per keystroke.
+pub(crate) fn defining_files(index: &Index, names: &[&str]) -> HashSet<String> {
+    let mut keys: Vec<String> = Vec::new();
+    for n in names.iter().filter(|n| is_ident(n)) {
+        let mut cap = n.to_lowercase();
+        if let Some(f) = cap.get(..1) {
+            cap = f.to_uppercase() + &cap[1..];
+        }
+        keys.extend([n.to_string(), n.to_lowercase(), cap, n.to_uppercase()]);
+    }
+    keys.sort();
+    keys.dedup();
+    if keys.is_empty() {
+        return HashSet::new();
+    }
+    index
+        .segments
+        .par_iter()
+        .flat_map_iter(|s| {
+            let mut out = Vec::new();
+            if let Some(sf) = s.syms.as_ref() {
+                for k in &keys {
+                    let Some(nid) = sf.find(k.as_bytes()) else {
+                        continue;
+                    };
+                    for r in sf.records(nid) {
+                        if !matches!(r.kind, Kind::Call | Kind::Variable) && s.is_live(r.file) {
+                            out.push(String::from_utf8_lossy(s.seg.path(r.file)).into_owned());
+                        }
+                    }
+                }
+            }
+            out
+        })
+        .collect()
 }
