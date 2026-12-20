@@ -529,10 +529,16 @@ pub(crate) fn path_rank(p: &str, near: Option<&str>) -> u32 {
     1000 + is_lowrank(p) * 8 - near_bonus.min(100) * 4
 }
 
-/// Ranks candidate files by `path_rank`, path order otherwise.
-fn rank(paths: &mut [(u32, String)], near: Option<&str>) {
+/// Ranks candidate files: ones that define a searched name first (as Code
+/// Search does), then by `path_rank`, path order otherwise.
+fn rank(paths: &mut [(u32, String)], near: Option<&str>, defines: &HashSet<String>) {
     for (score, p) in paths.iter_mut() {
-        *score = path_rank(p, near);
+        *score = path_rank(p, near)
+            + if defines.contains(p.as_str()) {
+                0
+            } else {
+                10_000
+            };
     }
     paths.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 }
@@ -661,8 +667,19 @@ pub fn search(
             .collect()
     });
     let cands: Vec<(u32, String)> = per_seg.into_iter().flatten().collect();
+    let defines = if index.manifest.symbols {
+        let names: Vec<&str> = compiled
+            .positive_content
+            .iter()
+            .filter(|&&i| compiled.terms[i].kind != TermKind::Comment)
+            .map(|&i| parsed.terms[i].pattern.as_str())
+            .collect();
+        symbols::defining_files(index, &names)
+    } else {
+        HashSet::new()
+    };
     run(
-        root, cands, &compiled, opts, &pool, &mut stats, t0, false, emit,
+        root, cands, &compiled, opts, &pool, &mut stats, t0, false, &defines, emit,
     );
     Ok(stats)
 }
@@ -699,7 +716,16 @@ pub fn search_unindexed(
         .collect();
     stats.live_files = paths.len() as u64;
     run(
-        root, cands, &compiled, opts, &pool, &mut stats, t0, true, emit,
+        root,
+        cands,
+        &compiled,
+        opts,
+        &pool,
+        &mut stats,
+        t0,
+        true,
+        &HashSet::new(),
+        emit,
     );
     Ok(stats)
 }
@@ -749,10 +775,11 @@ fn run(
     stats: &mut SearchStats,
     t0: Instant,
     read_whole: bool,
+    defines: &HashSet<String>,
     emit: &mut dyn FnMut(&Hit) -> bool,
 ) {
     stats.candidates = cands.len();
-    rank(&mut cands, opts.near.as_deref());
+    rank(&mut cands, opts.near.as_deref(), defines);
     stats.candidate_time = t0.elapsed().saturating_sub(stats.plan_time);
     let max = opts.max_matches.max(1);
     let lines_wanted = !c.positive_content.is_empty();
