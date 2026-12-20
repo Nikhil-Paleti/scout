@@ -11,6 +11,13 @@ M.defaults = {
   -- Find folders by name (:ScoutFolders) and open the pick in the snacks
   -- explorer. Mapped only when nothing else uses the key; false to skip.
   dirs_key = "<leader>fd",
+  -- Copy a link to the current line, or the selected lines, at the current
+  -- commit (:ScoutLink). Mapped only when nothing else uses the key.
+  link_key = "<leader>yl",
+  -- Link template; nil picks GitHub, GitLab or Bitbucket style from the
+  -- remote's host. Fields: {base} {commit} {path} {line} {last}, e.g.
+  -- "{base}/blob/{commit}/{path}#L{line}".
+  link_format = nil,
   -- Header, source, test and BUILD target of the current file
   -- (:ScoutRelated). Mapped only when nothing else uses the key.
   related_key = "<leader>fa",
