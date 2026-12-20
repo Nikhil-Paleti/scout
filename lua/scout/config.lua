@@ -11,6 +11,13 @@ M.defaults = {
   -- Find folders by name (:ScoutFolders) and open the pick in the snacks
   -- explorer. Mapped only when nothing else uses the key; false to skip.
   dirs_key = "<leader>fd",
+  -- Copy a link to the current line, or the selected lines, at the current
+  -- commit (:ScoutLink). Mapped only when nothing else uses the key.
+  link_key = "<leader>yl",
+  -- Link template; nil picks GitHub, GitLab or Bitbucket style from the
+  -- remote's host. Fields: {base} {commit} {path} {line} {last}, e.g.
+  -- "{base}/blob/{commit}/{path}#L{line}".
+  link_format = nil,
   -- The key that opens your explorer (LazyVim: <leader>e). When no explorer
   -- is open, a folder pick presses it first, so the explorer opens the way
   -- you set it up (sidebar or popup), then shows the folder.

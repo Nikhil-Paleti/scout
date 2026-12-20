@@ -364,6 +364,22 @@ local function map_dirs_key()
   end, { desc = "Find folder (scout)", silent = true })
 end
 
+local function map_link_key()
+  local key = config.options.link_key
+  if not key or key == "" then
+    return
+  end
+  for _, mode in ipairs({ "n", "x" }) do
+    local m = vim.fn.maparg(key, mode, false, true)
+    if not (m and m.lhs and m.desc ~= "Copy line link (scout)") then
+      vim.keymap.set(mode, key, mode == "n" and "<cmd>ScoutLink<cr>" or ":ScoutLink<cr>", {
+        desc = "Copy line link (scout)",
+        silent = true,
+      })
+    end
+  end
+end
+
 local function route_explorer()
   vim.api.nvim_create_autocmd("FileType", {
     group = vim.api.nvim_create_augroup("scout_explorer", { clear = true }),
@@ -438,6 +454,7 @@ function M.setup(opts)
     route_explorer()
   end
   map_dirs_key()
+  map_link_key()
   daemon.indexed(util.root())
   -- Loaded after startup (lazy.nvim's VeryLazy): VimEnter has passed.
   if config.options.index_on_start and vim.v.vim_did_enter == 1 then

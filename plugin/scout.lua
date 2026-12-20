@@ -41,6 +41,10 @@ cmd("ScoutCallers", function(a)
   scout().callers(a.args)
 end, { nargs = "?", desc = "Scout: call sites of a name" })
 
+cmd("ScoutLink", function(a)
+  require("scout.link").copy(a.line1, a.line2)
+end, { range = true, desc = "Scout: copy a link to this line at the current commit" })
+
 cmd("ScoutIndex", function(a)
   require("scout.daemon").index(require("scout.util").root(), a.args == "rebuild")
 end, {
