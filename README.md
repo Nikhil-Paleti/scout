@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/scout-dark.svg">
+  <img src="docs/logo/scout.svg" alt="" width="72">
+</picture>
+
 # scout
 
 Indexed code search for big repos. Regex search in milliseconds from the
