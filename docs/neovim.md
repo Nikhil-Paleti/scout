@@ -23,7 +23,7 @@ Needs [snacks.nvim](https://github.com/folke/snacks.nvim) for pickers; without i
 | `:ScoutCallers [name]` | call sites (default: word under the cursor) |
 | `:ScoutLink` | copy a link to this line (or the selection) at the current commit |
 | `:ScoutRelated` | header, source, test and BUILD target of this file |
-| `:ScoutIndex [rebuild]` | index now, or rebuild |
+| `:ScoutIndex [rebuild]` | index now, or rebuild (rarely needed: an index from an older scout rebuilds itself) |
 | `:ScoutStatus` | index state |
 | `:checkhealth scout` | setup check |
 

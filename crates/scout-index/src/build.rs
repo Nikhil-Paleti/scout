@@ -433,6 +433,7 @@ pub fn build_full(root: &Path, dir: &Path, opts: &BuildOptions) -> Result<BuildS
     }
     m.segments = vec![SegmentInfo::new(name, nfiles, "base", inline)];
     m.symbols = opts.symbols;
+    m.rules = manifest::RULES;
     m.generation += 1;
     m.commit = opts.commit.clone();
     m.built_at = manifest::now_secs();

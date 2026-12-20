@@ -717,3 +717,48 @@ fn dirs_finds_deep_folders_by_loose_words() {
     let out = e.scout().args(["dirs", "zzzq"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
 }
+
+#[test]
+fn index_from_older_rules_rebuilds_itself() {
+    let e = Env::new();
+    e.write("src/a.rs", "fn rules_marker_fn() {}\n");
+    assert!(e
+        .scout()
+        .args(["build", "--quiet", "--no-symbols"])
+        .status()
+        .unwrap()
+        .success());
+    let manifest = PathBuf::from(e.status()["index_dir"].as_str().unwrap()).join("manifest.json");
+    let read =
+        || -> serde_json::Value { serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap() };
+    assert_eq!(read()["rules"], 1);
+
+    // Pretend an older scout built it: no `rules` field.
+    let mut m = read();
+    m.as_object_mut().unwrap().remove("rules");
+    fs::write(&manifest, serde_json::to_vec(&m).unwrap()).unwrap();
+    let old_seg = m["segments"][0]["name"].clone();
+    assert_eq!(e.status()["outdated"], true);
+
+    // A search still answers from the old index and starts the rebuild.
+    assert_eq!(
+        e.search("rules_marker_fn"),
+        vec!["src/a.rs:1:4:fn rules_marker_fn() {}"]
+    );
+    let t = Instant::now();
+    while e.status()["outdated"] != false {
+        assert!(
+            t.elapsed() < Duration::from_secs(20),
+            "the daemon never rebuilt the outdated index"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = e.scout().arg("stop").status();
+    let m = read();
+    assert_eq!(m["rules"], 1);
+    assert_ne!(m["segments"][0]["name"], old_seg, "a fresh base segment");
+    assert_eq!(
+        e.search("rules_marker_fn"),
+        vec!["src/a.rs:1:4:fn rules_marker_fn() {}"]
+    );
+}
