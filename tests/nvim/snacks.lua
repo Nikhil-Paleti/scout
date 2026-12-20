@@ -106,6 +106,19 @@ p:action("confirm")
 vim.wait(1000, function() return vim.api.nvim_buf_get_name(0):find("a%.c$") ~= nil end, 20)
 check(vim.api.nvim_buf_get_name(0) == repo .. "/src/a.c" and vim.api.nvim_win_get_cursor(0)[1] == 1, "confirm jumps to src/a.c:1")
 
+-- gd/gr with several results: a picker in the order given, jumping on Enter.
+vim.wait(300)
+p = require("scout.jump").show({
+  { filename = repo .. "/src/widget/draw.c", lnum = 2, col = 4, text = "// hello_world lives in a.c" },
+  { filename = repo .. "/src/a.c", lnum = 2, col = 21, text = "int main() { return hello_world(); }", note = "[call in main]" },
+}, "Callers of hello_world", repo)
+items = settle(p)
+paths = files_of(items)
+check(vim.deep_equal(paths, { "src/widget/draw.c:2", "src/a.c:2" }), "jump list keeps order, got " .. table.concat(paths, ", "))
+p:action("confirm")
+vim.wait(1000, function() return vim.api.nvim_buf_get_name(0):find("draw%.c$") ~= nil end, 20)
+check(vim.api.nvim_win_get_cursor(0)[1] == 2, "jump list: Enter goes to the line")
+
 -- Nothing typed: changed files (newest first), untracked, recent, then the
 -- current file's directory, with the file previewed and a syntax hint.
 local r2 = tmp .. "/repo2"

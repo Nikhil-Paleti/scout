@@ -31,6 +31,9 @@ Needs [snacks.nvim](https://github.com/folke/snacks.nvim) for pickers; without i
 | `<leader>sw` | `:ScoutWord` |
 | `<leader><space>`, `<leader>ff` | `:ScoutFiles` |
 | `<leader>/` in the snacks explorer | `:ScoutLive` in the highlighted folder |
+| `gd`, `gr` | language server first; scout (`sym:`, `calls:`) when it finds nothing |
+
+`gd` and `gr` jump straight to a single result and list several. Outside indexed repos they do what they did before.
 
 | New key | Does |
 |---|---|
@@ -46,6 +49,8 @@ Before you type, pickers list changed files, recent files, then the current dire
 | `route_lazyvim_keys` | `true` | take over the keys above |
 | `dirs_key` | `"<leader>fd"` | folder search key, `false` for none |
 | `explorer_key` | `"<leader>e"` | key that opens your explorer |
+| `jump` | `"lsp"` | `gd`/`gr`: `"lsp"` server first, `"scout"` always scout, `false` leave them alone |
+| `lsp_timeout` | `1500` | ms `gd`/`gr` wait for the server before asking scout |
 | `syntax_hint` | `true` | show the syntax hint in the empty prompt |
 | `min_chars` | `3` | live search waits for this many characters |
 | `max_results` | `2000` | most results per picker |
