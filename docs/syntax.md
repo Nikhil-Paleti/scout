@@ -2,6 +2,8 @@
 
 Google Code Search syntax. Terms are regexes, case insensitive, and all must match in the file.
 
+Results: matching file names, then files that define a searched name, then files near yours; tests and vendored code last.
+
 | Operator | Meaning | Example |
 |---|---|---|
 | `term` | regex in file contents or path | `launch` |

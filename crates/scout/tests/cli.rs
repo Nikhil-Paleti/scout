@@ -598,6 +598,7 @@ fn mcp_round_trip() {
             "find_callers",
             "find_files",
             "find_dirs",
+            "related_files",
             "index_status",
             "reindex"
         ]
@@ -638,6 +639,12 @@ fn mcp_round_trip() {
         .unwrap()
         .to_string();
     assert!(text.starts_with("src/lib.rs\n"), "{}", text);
+    let r = call(
+        serde_json::json!({"jsonrpc": "2.0", "id": 60, "method": "tools/call",
+        "params": {"name": "related_files", "arguments": {"path": "src/lib.rs"}}}),
+    );
+    let text = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("No related files"), "{}", text);
     let r = call(
         serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
         "params": {"name": "find_dirs", "arguments": {"query": "sr"}}}),

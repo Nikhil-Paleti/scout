@@ -139,6 +139,43 @@ function M.callers(name)
   end
 end
 
+--- The current file's header, source, test and BUILD target: one opens,
+--- several go to a picker.
+function M.related()
+  local file = vim.api.nvim_buf_get_name(0)
+  local bin = util.bin()
+  if file == "" or not bin then
+    return
+  end
+  file = util.uv.fs_realpath(file) or file
+  local root = util.root()
+  util.run({ bin, "related", "--json", "--root", root, "--", file }, {}, function(code, out, err)
+    if code == 2 then
+      vim.notify("scout: " .. vim.trim(err), vim.log.levels.ERROR)
+      return
+    end
+    local items = {}
+    for _, line in ipairs(vim.split(out, "\n", { trimempty = true })) do
+      local ok, r = pcall(vim.json.decode, line)
+      if ok and type(r) == "table" and r.type == "related" then
+        local t = r.target ~= vim.NIL and r.target or nil
+        items[#items + 1] = {
+          filename = root .. "/" .. r.path,
+          lnum = r.line,
+          col = 1,
+          text = "",
+          note = "[" .. r.kind .. (t and (" :" .. t) or "") .. "]",
+        }
+      end
+    end
+    if #items == 0 then
+      vim.notify("scout: no related files for " .. vim.fn.fnamemodify(file, ":t"))
+      return
+    end
+    require("scout.jump").show(items, "Related to " .. vim.fn.fnamemodify(file, ":t"), root)
+  end)
+end
+
 function M.status()
   local bin = util.bin()
   if not bin then
@@ -177,6 +214,75 @@ local function route_keys()
       end, { desc = (orig.desc or "Search") .. " (scout when indexed)", silent = true })
     end
   end
+end
+
+local jump_keys = {
+  { "gd", "def", "Go to definition (scout when indexed)" },
+  { "gr", "refs", "References (scout when indexed)" },
+}
+
+--- Runs what a key did before scout took it: a mapping, or Vim's own.
+local function run_orig(lhs, orig)
+  if orig and orig.lhs then
+    if orig.callback then
+      return orig.callback()
+    end
+    local keys = vim.api.nvim_replace_termcodes(orig.rhs or "", true, true, true)
+    return vim.api.nvim_feedkeys(keys, orig.noremap == 1 and "n" or "m", false)
+  end
+  vim.api.nvim_feedkeys(lhs, "n", false)
+end
+
+--- `buf`'s own normal-mode mapping of `lhs`, if it has one.
+local function buf_map(buf, lhs)
+  for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+    if m.lhs == lhs then
+      m.buffer = 1
+      return m
+    end
+  end
+end
+
+--- gd and gr: in an indexed repo the language server, then scout; else
+--- whatever the key did before. buf: wrap that buffer's own mapping
+--- (LazyVim sets gd and gr per buffer when a server attaches).
+local function map_jump(buf)
+  if not config.options.jump then
+    return
+  end
+  for _, k in ipairs(jump_keys) do
+    local lhs, kind, desc = k[1], k[2], k[3]
+    local orig = buf and buf_map(buf, lhs) or (not buf and vim.fn.maparg(lhs, "n", false, true)) or nil
+    local ours = orig and orig.desc == desc
+    -- For a buffer, only its own mapping: the global one already applies.
+    local skip = ours or (buf and not orig)
+    if not skip then
+      vim.keymap.set("n", lhs, function()
+        if daemon.indexed(util.root()) then
+          return require("scout.jump").run(kind)
+        end
+        run_orig(lhs, orig)
+      end, { buffer = buf, desc = desc, silent = true, nowait = orig and orig.nowait == 1 or nil })
+    end
+  end
+end
+
+local function route_jump()
+  if not config.options.jump then
+    return
+  end
+  map_jump(nil)
+  vim.api.nvim_create_autocmd({ "LspAttach", "BufEnter" }, {
+    group = vim.api.nvim_create_augroup("scout_jump", { clear = true }),
+    callback = function(ev)
+      -- After the attach handlers have set their own keys.
+      vim.schedule(function()
+        if vim.api.nvim_buf_is_valid(ev.buf) then
+          map_jump(ev.buf)
+        end
+      end)
+    end,
+  })
 end
 
 --- `dir` relative to `root`: "" for the root itself, nil when outside it.
@@ -364,6 +470,20 @@ local function map_dirs_key()
   end, { desc = "Find folder (scout)", silent = true })
 end
 
+local function map_related_key()
+  local key = config.options.related_key
+  if not key or key == "" then
+    return
+  end
+  local m = vim.fn.maparg(key, "n", false, true)
+  if m and m.lhs and m.desc ~= "Related files (scout)" then
+    return -- Something else uses it; leave it alone.
+  end
+  vim.keymap.set("n", key, function()
+    M.related()
+  end, { desc = "Related files (scout)", silent = true })
+end
+
 local function route_explorer()
   vim.api.nvim_create_autocmd("FileType", {
     group = vim.api.nvim_create_augroup("scout_explorer", { clear = true }),
@@ -438,6 +558,8 @@ function M.setup(opts)
     route_explorer()
   end
   map_dirs_key()
+  map_related_key()
+  route_jump()
   daemon.indexed(util.root())
   -- Loaded after startup (lazy.nvim's VeryLazy): VimEnter has passed.
   if config.options.index_on_start and vim.v.vim_did_enter == 1 then

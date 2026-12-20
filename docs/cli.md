@@ -10,6 +10,7 @@ Plain terms need no quotes: `scout calls launch -file:test`. Quote anything the 
 | `scout sym NAME [FILTERS]` | definitions, same as `scout 'sym:NAME'` |
 | `scout calls NAME [FILTERS]` | call sites, same as `scout 'calls:NAME'` |
 | `scout refs NAME [FILTERS]` | whole-word uses |
+| `scout related FILE [--json]` | its header, source, test and BUILD target |
 | `scout build` | build the index in the foreground |
 | `scout status [--json]` | index and updater state |
 | `scout serve` | start the background updater |
