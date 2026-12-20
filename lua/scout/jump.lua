@@ -33,7 +33,8 @@ function M.show(items, title, root)
   end
   local qf = {}
   for i, it in ipairs(items) do
-    qf[i] = vim.tbl_extend("force", it, { text = it.note and (it.text .. "  " .. it.note) or it.text })
+    local text = it.text or ""
+    qf[i] = vim.tbl_extend("force", it, { text = it.note and (text ~= "" and (text .. "  " .. it.note) or it.note) or text })
   end
   vim.fn.setqflist({}, " ", { title = title, items = qf })
   vim.cmd("botright copen")

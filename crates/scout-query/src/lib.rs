@@ -10,6 +10,7 @@ pub mod files;
 pub mod filters;
 pub mod plan;
 pub mod regions;
+pub mod related;
 mod symbols;
 
 use std::collections::{BTreeMap, HashSet};

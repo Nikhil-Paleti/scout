@@ -41,6 +41,10 @@ cmd("ScoutCallers", function(a)
   scout().callers(a.args)
 end, { nargs = "?", desc = "Scout: call sites of a name" })
 
+cmd("ScoutRelated", function()
+  scout().related()
+end, { desc = "Scout: header, source, test and BUILD target of this file" })
+
 cmd("ScoutIndex", function(a)
   require("scout.daemon").index(require("scout.util").root(), a.args == "rebuild")
 end, {

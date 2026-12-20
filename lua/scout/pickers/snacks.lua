@@ -302,7 +302,7 @@ function M.items(list, opts)
       file = file,
       cwd = root,
       pos = { it.lnum, math.max((it.col or 1) - 1, 0) },
-      line = it.note and (text .. "  " .. it.note) or text,
+      line = it.note and (text ~= "" and (text .. "  " .. it.note) or it.note) or text,
       text = file .. ":" .. it.lnum .. ":" .. text,
     }
   end
