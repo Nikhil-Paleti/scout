@@ -324,6 +324,58 @@ fn ranking_prefers_near_and_penalizes_tests() {
 }
 
 #[test]
+fn big_files_are_indexed_and_capped_per_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    // 3 MB with 500 matching lines, and one long minified-style line.
+    let mut big = String::new();
+    for i in 0..60_000 {
+        if i % 120 == 0 {
+            big.push_str("needle here\n");
+        } else {
+            big.push_str("filler filler filler filler filler filler\n");
+        }
+    }
+    big.push_str(&"x".repeat(200_000));
+    big.push_str(" needle\n");
+    write(&root, "a/big.txt", &big);
+    write(&root, "b/small.txt", "needle\n");
+    write(&root, "c/blob.bin", "needle\0\n");
+    let idx = tempfile::tempdir().unwrap();
+    build_full(&root, idx.path(), &BuildOptions::default()).unwrap();
+    let index = Index::open(idx.path()).unwrap();
+    let opts = SearchOptions {
+        paths: false,
+        ..Default::default()
+    };
+    let mut per: BTreeMap<String, usize> = BTreeMap::new();
+    let stats = search(&index, &root, "needle", &opts, &mut |h| {
+        *per.entry(h.path.clone()).or_default() += 1;
+        true
+    })
+    .unwrap();
+    // The big file is searchable, gives at most 100 lines, and the small
+    // file still shows; binaries stay out.
+    assert_eq!(per.get("a/big.txt"), Some(&100));
+    assert_eq!(per.get("b/small.txt"), Some(&1));
+    assert_eq!(per.len(), 2);
+    assert_eq!(stats.capped_files, 1);
+    assert!(!stats.truncated);
+    // No cap: every line of the big file.
+    let all = SearchOptions {
+        max_per_file: 0,
+        ..opts
+    };
+    let mut n = 0;
+    search(&index, &root, "content:needle file:big", &all, &mut |_| {
+        n += 1;
+        true
+    })
+    .unwrap();
+    assert_eq!(n, 501);
+}
+
+#[test]
 fn respects_match_cap() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

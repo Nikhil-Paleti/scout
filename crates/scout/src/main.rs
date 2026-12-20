@@ -46,6 +46,7 @@ SEARCH OPTIONS:
   -l, --files       matching file names only
   -C/-A/-B N        context lines around (after, before) each hit
   -m, --max N       stop after N hits (default 5000)
+  --max-per-file N  at most N line hits from one file (default 100, 0 for no cap)
   -F, -w            fixed strings, whole words
   -s, -i, -S        case sensitive, ignore case (default), smart case
   --no-file-hits    terms match contents only; no file-name hits
@@ -175,8 +176,7 @@ fn cmd_build(mut a: Args) -> Result<u8> {
                 "root": root, "index_dir": dir, "files": st.files_indexed, "bytes": st.bytes_indexed,
                 "index_bytes": st.index_bytes, "trigrams": st.trigrams, "batches": st.batches,
                 "symbols": st.symbols, "sym_bytes": st.sym_bytes, "sym_cpu_ms": st.sym_cpu.as_millis() as u64,
-                "skipped": {"large": st.skipped_large, "binary": st.skipped_binary,
-                            "minified": st.skipped_minified, "unreadable": st.skipped_unreadable},
+                "skipped": {"binary": st.skipped_binary, "unreadable": st.skipped_unreadable},
                 "walk_ms": st.walk_time.as_millis() as u64, "total_ms": st.total_time.as_millis() as u64,
             })
         );
@@ -195,8 +195,8 @@ fn cmd_build(mut a: Args) -> Result<u8> {
             eprintln!("scout: text search is ready; indexing symbols (sym:, calls:) next");
         }
         eprintln!(
-            "scout: skipped {} large, {} binary, {} minified, {} unreadable",
-            st.skipped_large, st.skipped_binary, st.skipped_minified, st.skipped_unreadable
+            "scout: skipped {} binary, {} unreadable",
+            st.skipped_binary, st.skipped_unreadable
         );
     }
     if opts.symbols {
@@ -282,6 +282,7 @@ fn cmd_search(mut a: Args, prefix: &str) -> Result<u8> {
     let no_file_hits = a.flag(&["--no-file-hits"]);
     let show_stats = a.flag(&["--stats"]);
     let max: Option<usize> = a.parsed(&["--max-count", "--max", "-m"])?;
+    let per_file: Option<usize> = a.parsed(&["--max-per-file"])?;
     let threads: Option<usize> = a.parsed(&["--threads", "-j"])?;
     let ctx: Option<usize> = a.parsed(&["--context", "-C"])?;
     let before: Option<usize> = a.parsed(&["--before-context", "-B"])?;
@@ -313,6 +314,9 @@ fn cmd_search(mut a: Args, prefix: &str) -> Result<u8> {
     }
     if let Some(t) = threads {
         opts.threads = t;
+    }
+    if let Some(n) = per_file {
+        opts.max_per_file = n;
     }
     opts.near = near.map(|n| rel_to_root(&root, &n));
     let format = if json_out {

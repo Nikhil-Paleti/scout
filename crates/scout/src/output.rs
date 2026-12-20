@@ -292,6 +292,9 @@ impl<W: Write> Printer<W> {
                 "truncated": stats.truncated,
                 "elapsed_ms": stats.total_time.as_secs_f64() * 1000.0,
             });
+            if stats.capped_files > 0 {
+                v["capped_files"] = json!(stats.capped_files);
+            }
             if stats.symbols_incomplete {
                 v["symbols_incomplete"] = json!(true);
             }
