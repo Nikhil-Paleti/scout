@@ -300,6 +300,33 @@ function M.dirs(opts)
   })
 end
 
+--- A fixed list of locations ({filename, lnum, col, text, note}), in order.
+function M.items(list, opts)
+  opts = opts or {}
+  local root = opts.root or util.root()
+  local items = {}
+  for i, it in ipairs(list) do
+    local file = it.filename
+    if file:sub(1, #root + 1) == root .. "/" then
+      file = file:sub(#root + 2)
+    end
+    local text = it.text or ""
+    items[i] = {
+      file = file,
+      cwd = root,
+      pos = { it.lnum, math.max((it.col or 1) - 1, 0) },
+      line = it.note and (text ~= "" and (text .. "  " .. it.note) or it.note) or text,
+      text = file .. ":" .. it.lnum .. ":" .. text,
+    }
+  end
+  return require("snacks").picker.pick({
+    source = "scout_jump",
+    title = opts.title or "Scout",
+    format = "file",
+    items = items,
+  })
+end
+
 --- One query, results filtered by fuzzy matching as you type.
 function M.query(query, opts)
   opts = opts or {}

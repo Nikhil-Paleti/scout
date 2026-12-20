@@ -130,6 +130,9 @@ function M.quickfix(query, opts)
     if summary and summary.truncated then
       vim.notify(("scout: showing the first %d results"):format(#items))
     end
+    if summary and summary.capped_files then
+      vim.notify(("scout: %d file(s) had more than 100 matches; showing 100 from each"):format(summary.capped_files))
+    end
     if summary and summary.index_status == "building" then
       vim.notify("scout: no index yet, so these came from a file scan; indexing in the background")
       require("scout.daemon").when_indexed(root, function() end)

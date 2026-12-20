@@ -1,15 +1,15 @@
-//! Content-based skip rules: size, binary, minified or generated.
+//! Content-based skip rules. Every text file is indexed, whatever its size;
+//! only binaries are skipped. Search caps matches per file instead, so one
+//! huge file can't take over the results.
 
-pub const DEFAULT_MAX_FILE_SIZE: u64 = 1 << 20;
+/// No limit. Kept as a knob for `BuildOptions::max_file_size`.
+pub const DEFAULT_MAX_FILE_SIZE: u64 = u64::MAX;
 const BINARY_SNIFF: usize = 8 * 1024;
-const MINIFIED_MIN_SIZE: usize = 1024;
-const MINIFIED_AVG_LINE: usize = 500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Skip {
     TooLarge,
     Binary,
-    Minified,
 }
 
 impl Skip {
@@ -17,7 +17,6 @@ impl Skip {
         match self {
             Skip::TooLarge => format!("larger than {} bytes", max),
             Skip::Binary => "binary (NUL byte in the first 8 KB)".to_string(),
-            Skip::Minified => "minified or generated (average line over 500 bytes)".to_string(),
         }
     }
 }
@@ -35,12 +34,6 @@ pub fn check_content(data: &[u8]) -> Option<Skip> {
     if memchr0(sniff) {
         return Some(Skip::Binary);
     }
-    if data.len() >= MINIFIED_MIN_SIZE {
-        let lines = data.iter().filter(|&&b| b == b'\n').count() + 1;
-        if data.len() / lines > MINIFIED_AVG_LINE {
-            return Some(Skip::Minified);
-        }
-    }
     None
 }
 
@@ -56,17 +49,10 @@ mod tests {
     fn rules() {
         assert_eq!(check_content(b"hello\nworld\n"), None);
         assert_eq!(check_content(b"ab\0cd"), Some(Skip::Binary));
-        let long = vec![b'x'; 4000];
-        assert_eq!(check_content(&long), Some(Skip::Minified));
-        let short_line = vec![b'x'; 600];
-        assert_eq!(
-            check_content(&short_line),
-            None,
-            "small files are never minified"
-        );
-        assert_eq!(
-            check_size(2 << 20, DEFAULT_MAX_FILE_SIZE),
-            Some(Skip::TooLarge)
-        );
+        // Long lines (minified, generated) and big files are text too.
+        let long = vec![b'x'; 4 << 20];
+        assert_eq!(check_content(&long), None);
+        assert_eq!(check_size(4 << 30, DEFAULT_MAX_FILE_SIZE), None);
+        assert_eq!(check_size(2 << 20, 1 << 20), Some(Skip::TooLarge));
     }
 }

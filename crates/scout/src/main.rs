@@ -32,6 +32,7 @@ USAGE:
   scout build   [--root DIR] [--exclude GLOB]... [--threads N] [--mem-mb N] [--no-nice] [--no-symbols] [--quiet]
   scout files   [--root DIR] [--json] [--max N] [--near PATH] [QUERY]   file names: fuzzy words, or a regex
   scout dirs    [--root DIR] [--json] [--max N] [--near PATH] [QUERY]   folders, matched the same way (also `folders`)
+  scout related [--root DIR] [--json] FILE    its header, source, test and BUILD target
   scout serve   [--root DIR] [--foreground] [--exclude GLOB]... [--idle-secs N]
   scout notify  [--root DIR] [--start] PATH...
   scout reconcile [--root DIR] [--full]
@@ -46,6 +47,7 @@ SEARCH OPTIONS:
   -l, --files       matching file names only
   -C/-A/-B N        context lines around (after, before) each hit
   -m, --max N       stop after N hits (default 5000)
+  --max-per-file N  at most N line hits from one file (default 100, 0 for no cap)
   -F, -w            fixed strings, whole words
   -s, -i, -S        case sensitive, ignore case (default), smart case
   --no-file-hits    terms match contents only; no file-name hits
@@ -101,6 +103,7 @@ fn main() -> ExitCode {
         "refs" => cmd_search(args, "refs:"),
         "files" => cmd_files(args, false),
         "dirs" | "folders" => cmd_files(args, true),
+        "related" => cmd_related(args),
         "serve" => cmd_serve(args),
         "notify" => cmd_notify(args),
         "reconcile" => cmd_reconcile(args),
@@ -176,8 +179,7 @@ fn cmd_build(mut a: Args) -> Result<u8> {
                 "root": root, "index_dir": dir, "files": st.files_indexed, "bytes": st.bytes_indexed,
                 "index_bytes": st.index_bytes, "trigrams": st.trigrams, "batches": st.batches,
                 "symbols": st.symbols, "sym_bytes": st.sym_bytes, "sym_cpu_ms": st.sym_cpu.as_millis() as u64,
-                "skipped": {"large": st.skipped_large, "binary": st.skipped_binary,
-                            "minified": st.skipped_minified, "unreadable": st.skipped_unreadable},
+                "skipped": {"binary": st.skipped_binary, "unreadable": st.skipped_unreadable},
                 "walk_ms": st.walk_time.as_millis() as u64, "total_ms": st.total_time.as_millis() as u64,
             })
         );
@@ -196,8 +198,8 @@ fn cmd_build(mut a: Args) -> Result<u8> {
             eprintln!("scout: text search is ready; indexing symbols (sym:, calls:) next");
         }
         eprintln!(
-            "scout: skipped {} large, {} binary, {} minified, {} unreadable",
-            st.skipped_large, st.skipped_binary, st.skipped_minified, st.skipped_unreadable
+            "scout: skipped {} binary, {} unreadable",
+            st.skipped_binary, st.skipped_unreadable
         );
     }
     if opts.symbols {
@@ -284,6 +286,7 @@ fn cmd_search(mut a: Args, prefix: &str) -> Result<u8> {
     let boxed = a.flag(&["--box"]);
     let show_stats = a.flag(&["--stats"]);
     let max: Option<usize> = a.parsed(&["--max-count", "--max", "-m"])?;
+    let per_file: Option<usize> = a.parsed(&["--max-per-file"])?;
     let threads: Option<usize> = a.parsed(&["--threads", "-j"])?;
     let ctx: Option<usize> = a.parsed(&["--context", "-C"])?;
     let before: Option<usize> = a.parsed(&["--before-context", "-B"])?;
@@ -316,6 +319,9 @@ fn cmd_search(mut a: Args, prefix: &str) -> Result<u8> {
     }
     if let Some(t) = threads {
         opts.threads = t;
+    }
+    if let Some(n) = per_file {
+        opts.max_per_file = n;
     }
     opts.near = near.map(|n| rel_to_root(&root, &n));
     let format = if json_out {
@@ -450,6 +456,37 @@ fn cmd_files(mut a: Args, dirs: bool) -> Result<u8> {
         } else {
             out.write_all(m.path.as_bytes())?;
             out.write_all(b"\n")?;
+        }
+    }
+    out.flush()?;
+    Ok(if found.is_empty() { 1 } else { 0 })
+}
+
+/// `scout related FILE`: the files that go with it (header, source, test)
+/// and the BUILD target that lists it.
+fn cmd_related(mut a: Args) -> Result<u8> {
+    let root = repo::find_root(a.opt(&["--root"])?.as_deref())?;
+    let json_out = a.flag(&["--json"]);
+    let pos = a.positionals()?;
+    let [file] = pos.as_slice() else {
+        bail!("usage: scout related [--root DIR] [--json] FILE");
+    };
+    let rel = rel_to_root(&root, file);
+    let found = scout_query::related::related(&root, &rel);
+    let stdout = io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+    for r in &found {
+        if json_out {
+            writeln!(
+                out,
+                "{}",
+                json!({"type": "related", "path": r.path, "line": r.line, "kind": r.kind, "target": r.target})
+            )?;
+        } else {
+            match &r.target {
+                Some(t) => writeln!(out, "{}:{}  [{} :{}]", r.path, r.line, r.kind, t)?,
+                None => writeln!(out, "{}:{}  [{}]", r.path, r.line, r.kind)?,
+            }
         }
     }
     out.flush()?;

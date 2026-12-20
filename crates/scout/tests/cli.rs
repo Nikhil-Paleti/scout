@@ -495,9 +495,11 @@ fn search_without_index_scans_and_builds() {
     assert_eq!(
         lines,
         vec![
-            ".hidden/b.txt:1:1:beta_handler in a hidden dir",
-            "src/a.rs:1:4:fn beta_handler() {}",
-            "src/a.rs:2:13:fn main() { beta_handler(); }",
+            ".hidden/b.txt:1:1:beta_handler in a hidden dir".to_string(),
+            // Long-line (minified) files are text too; the line is cut.
+            format!("min.js:1:5:var beta_handler=1;{}", "x".repeat(2000 - 19)),
+            "src/a.rs:1:4:fn beta_handler() {}".to_string(),
+            "src/a.rs:2:13:fn main() { beta_handler(); }".to_string(),
         ]
     );
     assert!(String::from_utf8_lossy(&out.stderr).contains("building one in the background"));
@@ -535,7 +537,7 @@ fn search_without_index_scans_and_builds() {
         .unwrap();
     let v = json_lines(&json.stdout);
     assert_eq!(v.last().unwrap()["index_status"], "ready");
-    assert_eq!(v.len(), 4);
+    assert_eq!(v.len(), 5, "four hits (min.js too) and a summary");
 }
 
 #[test]
@@ -596,6 +598,7 @@ fn mcp_round_trip() {
             "find_callers",
             "find_files",
             "find_dirs",
+            "related_files",
             "index_status",
             "reindex"
         ]
@@ -636,6 +639,12 @@ fn mcp_round_trip() {
         .unwrap()
         .to_string();
     assert!(text.starts_with("src/lib.rs\n"), "{}", text);
+    let r = call(
+        serde_json::json!({"jsonrpc": "2.0", "id": 60, "method": "tools/call",
+        "params": {"name": "related_files", "arguments": {"path": "src/lib.rs"}}}),
+    );
+    let text = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("No related files"), "{}", text);
     let r = call(
         serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
         "params": {"name": "find_dirs", "arguments": {"query": "sr"}}}),

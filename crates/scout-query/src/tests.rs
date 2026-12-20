@@ -310,7 +310,7 @@ fn ranking_prefers_near_and_penalizes_tests() {
         (0, "lib/b.rs".to_string()),
         (0, "src/deep/c.rs".to_string()),
     ];
-    rank(&mut v, Some("src/deep/here.rs"));
+    rank(&mut v, Some("src/deep/here.rs"), &HashSet::new());
     let order: Vec<&str> = v.iter().map(|x| x.1.as_str()).collect();
     assert_eq!(
         order,
@@ -320,6 +320,93 @@ fn ranking_prefers_near_and_penalizes_tests() {
             "src/foo_test.go",
             "vendor/x/a.rs"
         ]
+    );
+}
+
+#[test]
+fn big_files_are_indexed_and_capped_per_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    // 3 MB with 500 matching lines, and one long minified-style line.
+    let mut big = String::new();
+    for i in 0..60_000 {
+        if i % 120 == 0 {
+            big.push_str("needle here\n");
+        } else {
+            big.push_str("filler filler filler filler filler filler\n");
+        }
+    }
+    big.push_str(&"x".repeat(200_000));
+    big.push_str(" needle\n");
+    write(&root, "a/big.txt", &big);
+    write(&root, "b/small.txt", "needle\n");
+    write(&root, "c/blob.bin", "needle\0\n");
+    let idx = tempfile::tempdir().unwrap();
+    build_full(&root, idx.path(), &BuildOptions::default()).unwrap();
+    let index = Index::open(idx.path()).unwrap();
+    let opts = SearchOptions {
+        paths: false,
+        ..Default::default()
+    };
+    let mut per: BTreeMap<String, usize> = BTreeMap::new();
+    let stats = search(&index, &root, "needle", &opts, &mut |h| {
+        *per.entry(h.path.clone()).or_default() += 1;
+        true
+    })
+    .unwrap();
+    // The big file is searchable, gives at most 100 lines, and the small
+    // file still shows; binaries stay out.
+    assert_eq!(per.get("a/big.txt"), Some(&100));
+    assert_eq!(per.get("b/small.txt"), Some(&1));
+    assert_eq!(per.len(), 2);
+    assert_eq!(stats.capped_files, 1);
+    assert!(!stats.truncated);
+    // No cap: every line of the big file.
+    let all = SearchOptions {
+        max_per_file: 0,
+        ..opts
+    };
+    let mut n = 0;
+    search(&index, &root, "content:needle file:big", &all, &mut |_| {
+        n += 1;
+        true
+    })
+    .unwrap();
+    assert_eq!(n, 501);
+}
+
+#[test]
+fn definition_files_come_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(&root, "a/caller.go", "package a\nfunc run() { Launch() }\n");
+    write(&root, "b/more.go", "package b\nfunc again() { Launch() }\n");
+    write(&root, "z/rocket.go", "package z\n\nfunc Launch() {}\n");
+    let idx = tempfile::tempdir().unwrap();
+    let build = BuildOptions {
+        symbols: true,
+        inline_symbols: true,
+        ..Default::default()
+    };
+    build_full(&root, idx.path(), &build).unwrap();
+    let index = Index::open(idx.path()).unwrap();
+    let opts = SearchOptions {
+        threads: 2,
+        ..Default::default()
+    };
+    // Typed as written, lower case, or as a whole word: the file that
+    // defines Launch leads, the rest keep path order.
+    for q in ["Launch", "launch", "content:launch"] {
+        assert_eq!(
+            hits(&index, &root, q, &opts),
+            vec!["z/rocket.go:3", "a/caller.go:2", "b/more.go:2"],
+            "{q}"
+        );
+    }
+    // A name nobody defines: path order.
+    assert_eq!(
+        hits(&index, &root, "package", &opts),
+        vec!["a/caller.go:1", "b/more.go:1", "z/rocket.go:1"]
     );
 }
 
@@ -373,9 +460,10 @@ fn one_box_lists_definitions_files_and_folders() {
             "function z/rocket.go:3",
             "file launch/pad.go",
             "dir launch",
+            // Lines from the file that defines it first (ranking).
+            "z/rocket.go:4",
             "a/caller.go:2",
             "launch/pad.go:1",
-            "z/rocket.go:4",
         ]
     );
     // Not boxed: no definitions or folders.
