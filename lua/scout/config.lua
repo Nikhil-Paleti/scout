@@ -15,6 +15,12 @@ M.defaults = {
   -- is open, a folder pick presses it first, so the explorer opens the way
   -- you set it up (sidebar or popup), then shows the folder.
   explorer_key = "<leader>e",
+  -- gd and gr in indexed repos. "lsp": the language server first, scout
+  -- when it finds nothing, isn't running or takes longer than lsp_timeout.
+  -- "scout": always scout. false: leave gd and gr alone.
+  jump = "lsp",
+  -- Milliseconds gd and gr wait for the language server.
+  lsp_timeout = 1500,
   -- Show `sym:  file:  lang:  "exact"  -term` in the empty search prompt.
   syntax_hint = true,
   -- Live search waits for this many characters.
