@@ -108,6 +108,7 @@ local function finder(root, get_query, flags)
       fixed = flags.fixed,
       word = flags.word,
       contents_only = flags.contents_only,
+      box = flags.box,
       near = opts.near,
     })
     if not cmd then
@@ -125,10 +126,11 @@ local function finder(root, get_query, flags)
         end
         item.cwd = root
         item.file = h.path
-        if h.kind == "file" then
-          -- A file-name hit: open the file, no line.
+        if h.kind == "file" or h.kind == "dir" then
+          -- A file or folder name: open it, no line.
           item.text = h.path
-          item.line = "[file]"
+          item.line = h.kind == "dir" and "[folder]" or "[file]"
+          item.dir = h.kind == "dir" or nil
           return
         end
         item.pos = { h.line, h.col - 1 }
@@ -169,7 +171,18 @@ function M.live(opts)
     on_show = show_hint,
     finder = finder(root, function(ctx)
       return ctx.filter.search
-    end, { dir = opts.dir, start = true, current = near(root) }),
+    end, { dir = opts.dir, start = true, current = near(root), box = true }),
+    -- A folder opens in the explorer; anything else as usual.
+    confirm = function(picker, item, action)
+      if item and item.dir then
+        picker:close()
+        vim.schedule(function()
+          require("scout").reveal(root .. "/" .. item.file)
+        end)
+        return
+      end
+      return require("snacks.picker.actions").jump(picker, item, action)
+    end,
   })
 end
 

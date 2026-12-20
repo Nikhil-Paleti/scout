@@ -28,6 +28,7 @@ Plain terms need no quotes: `scout calls launch -file:test`. Quote anything the 
 | `-F`, `-w` | fixed string, whole word |
 | `-s`, `-i`, `-S` | case sensitive, insensitive (default), smart |
 | `--no-file-hits` | contents only, no file-name hits |
+| `--box` | one search box: a name's definitions, file names, then folders, before lines |
 | `--near PATH` | rank results near this file first |
 | `--root DIR` | repo root (default: git root of the current directory) |
 
