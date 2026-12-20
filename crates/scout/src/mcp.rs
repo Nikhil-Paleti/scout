@@ -109,6 +109,19 @@ fn tools() -> Value {
             "annotations": {"readOnlyHint": true}
         },
         {
+            "name": "related_files",
+            "title": "Related files",
+            "description": "Lists the files that go with a file: its header, source and test (same name beside it or in a test/tests folder), and the Bazel BUILD target that lists it, with the rule's line and target name.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "File path, relative to the repository root."}
+                },
+                "required": ["path"]
+            },
+            "annotations": {"readOnlyHint": true}
+        },
+        {
             "name": "index_status",
             "title": "Index status",
             "description": "Shows whether the repository is indexed, how many files, whether symbols are ready, and whether the background updater is running.",
@@ -405,6 +418,23 @@ impl Server {
                     bail!("query is required")
                 };
                 self.find_files(q, limit, name == "find_dirs")
+            }
+            "related_files" => {
+                let Some(p) = arg_str(args, "path") else {
+                    bail!("path is required")
+                };
+                let found = scout_query::related::related(&self.root, p.trim_start_matches('/'));
+                if found.is_empty() {
+                    return Ok(format!("No related files for {}.", p));
+                }
+                let lines: Vec<String> = found
+                    .iter()
+                    .map(|r| match &r.target {
+                        Some(t) => format!("{}:{}  [{} :{}]", r.path, r.line, r.kind, t),
+                        None => format!("{}:{}  [{}]", r.path, r.line, r.kind),
+                    })
+                    .collect();
+                Ok(lines.join("\n"))
             }
             "index_status" => {
                 let mut v = status_json(&self.root, &self.dir);

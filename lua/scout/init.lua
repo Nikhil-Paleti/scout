@@ -139,6 +139,43 @@ function M.callers(name)
   end
 end
 
+--- The current file's header, source, test and BUILD target: one opens,
+--- several go to a picker.
+function M.related()
+  local file = vim.api.nvim_buf_get_name(0)
+  local bin = util.bin()
+  if file == "" or not bin then
+    return
+  end
+  file = util.uv.fs_realpath(file) or file
+  local root = util.root()
+  util.run({ bin, "related", "--json", "--root", root, "--", file }, {}, function(code, out, err)
+    if code == 2 then
+      vim.notify("scout: " .. vim.trim(err), vim.log.levels.ERROR)
+      return
+    end
+    local items = {}
+    for _, line in ipairs(vim.split(out, "\n", { trimempty = true })) do
+      local ok, r = pcall(vim.json.decode, line)
+      if ok and type(r) == "table" and r.type == "related" then
+        local t = r.target ~= vim.NIL and r.target or nil
+        items[#items + 1] = {
+          filename = root .. "/" .. r.path,
+          lnum = r.line,
+          col = 1,
+          text = "",
+          note = "[" .. r.kind .. (t and (" :" .. t) or "") .. "]",
+        }
+      end
+    end
+    if #items == 0 then
+      vim.notify("scout: no related files for " .. vim.fn.fnamemodify(file, ":t"))
+      return
+    end
+    require("scout.jump").show(items, "Related to " .. vim.fn.fnamemodify(file, ":t"), root)
+  end)
+end
+
 function M.status()
   local bin = util.bin()
   if not bin then
@@ -433,6 +470,20 @@ local function map_dirs_key()
   end, { desc = "Find folder (scout)", silent = true })
 end
 
+local function map_related_key()
+  local key = config.options.related_key
+  if not key or key == "" then
+    return
+  end
+  local m = vim.fn.maparg(key, "n", false, true)
+  if m and m.lhs and m.desc ~= "Related files (scout)" then
+    return -- Something else uses it; leave it alone.
+  end
+  vim.keymap.set("n", key, function()
+    M.related()
+  end, { desc = "Related files (scout)", silent = true })
+end
+
 local function route_explorer()
   vim.api.nvim_create_autocmd("FileType", {
     group = vim.api.nvim_create_augroup("scout_explorer", { clear = true }),
@@ -507,6 +558,7 @@ function M.setup(opts)
     route_explorer()
   end
   map_dirs_key()
+  map_related_key()
   route_jump()
   daemon.indexed(util.root())
   -- Loaded after startup (lazy.nvim's VeryLazy): VimEnter has passed.

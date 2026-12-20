@@ -32,6 +32,7 @@ USAGE:
   scout build   [--root DIR] [--exclude GLOB]... [--threads N] [--mem-mb N] [--no-nice] [--no-symbols] [--quiet]
   scout files   [--root DIR] [--json] [--max N] [--near PATH] [QUERY]   file names: fuzzy words, or a regex
   scout dirs    [--root DIR] [--json] [--max N] [--near PATH] [QUERY]   folders, matched the same way (also `folders`)
+  scout related [--root DIR] [--json] FILE    its header, source, test and BUILD target
   scout serve   [--root DIR] [--foreground] [--exclude GLOB]... [--idle-secs N]
   scout notify  [--root DIR] [--start] PATH...
   scout reconcile [--root DIR] [--full]
@@ -100,6 +101,7 @@ fn main() -> ExitCode {
         "refs" => cmd_search(args, "refs:"),
         "files" => cmd_files(args, false),
         "dirs" | "folders" => cmd_files(args, true),
+        "related" => cmd_related(args),
         "serve" => cmd_serve(args),
         "notify" => cmd_notify(args),
         "reconcile" => cmd_reconcile(args),
@@ -447,6 +449,37 @@ fn cmd_files(mut a: Args, dirs: bool) -> Result<u8> {
         } else {
             out.write_all(m.path.as_bytes())?;
             out.write_all(b"\n")?;
+        }
+    }
+    out.flush()?;
+    Ok(if found.is_empty() { 1 } else { 0 })
+}
+
+/// `scout related FILE`: the files that go with it (header, source, test)
+/// and the BUILD target that lists it.
+fn cmd_related(mut a: Args) -> Result<u8> {
+    let root = repo::find_root(a.opt(&["--root"])?.as_deref())?;
+    let json_out = a.flag(&["--json"]);
+    let pos = a.positionals()?;
+    let [file] = pos.as_slice() else {
+        bail!("usage: scout related [--root DIR] [--json] FILE");
+    };
+    let rel = rel_to_root(&root, file);
+    let found = scout_query::related::related(&root, &rel);
+    let stdout = io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+    for r in &found {
+        if json_out {
+            writeln!(
+                out,
+                "{}",
+                json!({"type": "related", "path": r.path, "line": r.line, "kind": r.kind, "target": r.target})
+            )?;
+        } else {
+            match &r.target {
+                Some(t) => writeln!(out, "{}:{}  [{} :{}]", r.path, r.line, r.kind, t)?,
+                None => writeln!(out, "{}:{}  [{}]", r.path, r.line, r.kind)?,
+            }
         }
     }
     out.flush()?;

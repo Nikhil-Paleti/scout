@@ -11,6 +11,9 @@ M.defaults = {
   -- Find folders by name (:ScoutFolders) and open the pick in the snacks
   -- explorer. Mapped only when nothing else uses the key; false to skip.
   dirs_key = "<leader>fd",
+  -- Header, source, test and BUILD target of the current file
+  -- (:ScoutRelated). Mapped only when nothing else uses the key.
+  related_key = "<leader>fa",
   -- The key that opens your explorer (LazyVim: <leader>e). When no explorer
   -- is open, a folder pick presses it first, so the explorer opens the way
   -- you set it up (sidebar or popup), then shows the folder.
