@@ -310,7 +310,7 @@ fn ranking_prefers_near_and_penalizes_tests() {
         (0, "lib/b.rs".to_string()),
         (0, "src/deep/c.rs".to_string()),
     ];
-    rank(&mut v, Some("src/deep/here.rs"));
+    rank(&mut v, Some("src/deep/here.rs"), &HashSet::new());
     let order: Vec<&str> = v.iter().map(|x| x.1.as_str()).collect();
     assert_eq!(
         order,
@@ -320,6 +320,41 @@ fn ranking_prefers_near_and_penalizes_tests() {
             "src/foo_test.go",
             "vendor/x/a.rs"
         ]
+    );
+}
+
+#[test]
+fn definition_files_come_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(&root, "a/caller.go", "package a\nfunc run() { Launch() }\n");
+    write(&root, "b/more.go", "package b\nfunc again() { Launch() }\n");
+    write(&root, "z/rocket.go", "package z\n\nfunc Launch() {}\n");
+    let idx = tempfile::tempdir().unwrap();
+    let build = BuildOptions {
+        symbols: true,
+        inline_symbols: true,
+        ..Default::default()
+    };
+    build_full(&root, idx.path(), &build).unwrap();
+    let index = Index::open(idx.path()).unwrap();
+    let opts = SearchOptions {
+        threads: 2,
+        ..Default::default()
+    };
+    // Typed as written, lower case, or as a whole word: the file that
+    // defines Launch leads, the rest keep path order.
+    for q in ["Launch", "launch", "content:launch"] {
+        assert_eq!(
+            hits(&index, &root, q, &opts),
+            vec!["z/rocket.go:3", "a/caller.go:2", "b/more.go:2"],
+            "{q}"
+        );
+    }
+    // A name nobody defines: path order.
+    assert_eq!(
+        hits(&index, &root, "package", &opts),
+        vec!["a/caller.go:1", "b/more.go:1", "z/rocket.go:1"]
     );
 }
 
