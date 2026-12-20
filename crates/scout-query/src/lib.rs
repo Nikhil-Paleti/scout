@@ -53,6 +53,9 @@ pub struct SearchOptions {
     pub max_file_hits: usize,
     /// Cap on bytes of line text returned per hit.
     pub max_line_bytes: usize,
+    /// Cap on line hits from one file, so one huge file can't flood the
+    /// results. 0: no cap.
+    pub max_per_file: usize,
 }
 
 impl Default for SearchOptions {
@@ -70,6 +73,7 @@ impl Default for SearchOptions {
             paths: true,
             max_file_hits: 50,
             max_line_bytes: 2000,
+            max_per_file: 100,
         }
     }
 }
@@ -117,6 +121,8 @@ pub struct SearchStats {
     pub first_hit: Option<Duration>,
     /// Symbol search ran while some segments still lack symbols.
     pub symbols_incomplete: bool,
+    /// Files that had more line hits than `max_per_file`.
+    pub capped_files: usize,
 }
 
 pub struct CTerm {
@@ -890,6 +896,11 @@ fn run(
         while start < cands.len() && !halt.load(Ordering::Relaxed) {
             let end = (start + chunk).min(cands.len());
             let remaining = max.saturating_sub(stats.matches).max(1);
+            // One more than the cap, to tell a capped file from a full one.
+            let per_file = match opts.max_per_file {
+                0 => remaining,
+                n => remaining.min(n + 1),
+            };
             let results: Vec<FileResult> = pool.install(|| {
                 cands[start..end]
                     .par_iter()
@@ -901,15 +912,19 @@ fn run(
                             };
                         }
                         FileResult {
-                            hits: file_lines(root, rel, c, opts, remaining, read_whole),
+                            hits: file_lines(root, rel, c, opts, per_file, read_whole),
                             searched: true,
                         }
                     })
                     .collect()
             });
-            for r in results {
+            for mut r in results {
                 if r.searched {
                     stats.files_searched += 1;
+                }
+                if opts.max_per_file > 0 && r.hits.len() > opts.max_per_file {
+                    r.hits.truncate(opts.max_per_file);
+                    stats.capped_files += 1;
                 }
                 for h in &r.hits {
                     if !push(h, stats, &mut matched) {
