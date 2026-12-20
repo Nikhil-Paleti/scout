@@ -11,6 +11,13 @@ use serde::{Deserialize, Serialize};
 
 pub const FORMAT: u32 = 1;
 
+/// Version of the rules that decide what goes into an index (which files
+/// are skipped, how text is split into trigrams). Bump it whenever those
+/// change: an index built under older rules is rebuilt in the background
+/// by the daemon, so nobody has to run `scout build` after an update.
+/// 1: every text file, whatever its size; only binaries skipped.
+pub const RULES: u32 = 1;
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SegmentInfo {
     /// File name of the segment inside the index directory.
@@ -73,6 +80,9 @@ pub struct Manifest {
     /// Whether files are indexed with symbols (definitions and calls).
     #[serde(default)]
     pub symbols: bool,
+    /// `RULES` at the last full build; 0 for indexes from before it existed.
+    #[serde(default)]
+    pub rules: u32,
 }
 
 impl Manifest {
@@ -88,7 +98,14 @@ impl Manifest {
             built_at: 0,
             updated_at: 0,
             symbols: false,
+            rules: RULES,
         }
+    }
+
+    /// Whether the index was built under older rules and should be rebuilt.
+    /// A newer index is left alone, so two scout versions never fight.
+    pub fn outdated(&self) -> bool {
+        self.rules < RULES
     }
 
     pub fn path(dir: &Path) -> PathBuf {

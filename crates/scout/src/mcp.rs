@@ -173,8 +173,10 @@ fn cut(line: &[u8]) -> String {
 }
 
 impl Server {
+    /// Keeps a current daemon running, which also rebuilds an index made
+    /// by an older scout.
     fn ensure_daemon(&self) {
-        if Manifest::exists(&self.dir) && !daemon::is_running(&self.dir) {
+        if Manifest::exists(&self.dir) {
             let _ =
                 daemon::spawn_detached(&self.root, &self.dir, &None, Duration::from_secs(30 * 60));
         }

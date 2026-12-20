@@ -9,6 +9,7 @@
 //! rebuild              full rebuild
 //! status               one JSON line back
 //! ping                 "pong" back
+//! rules                "rules N" back: the index rules this daemon builds with
 //! shutdown
 //! ```
 //!
@@ -79,7 +80,22 @@ pub fn is_running(dir: &Path) -> bool {
     matches!(send(dir, &["ping".to_string()], true), Ok(Some(r)) if r == "pong")
 }
 
+/// The index rules version of the running daemon: None if none runs, 0 if
+/// it predates the `rules` command.
+pub fn rules_version(dir: &Path) -> Option<u32> {
+    match send(dir, &["rules".to_string()], true) {
+        Ok(Some(r)) => Some(
+            r.strip_prefix("rules ")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
+        ),
+        _ => None,
+    }
+}
+
 /// Starts `scout serve --foreground` detached from the caller's session.
+/// A daemon from an older scout is asked to exit and replaced, so the new
+/// one rebuilds an index made under older rules.
 pub fn spawn_detached(
     root: &Path,
     dir: &Path,
@@ -89,8 +105,12 @@ pub fn spawn_detached(
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     manifest::ensure_dir(dir)?;
-    if is_running(dir) {
-        return Ok(());
+    match rules_version(dir) {
+        Some(v) if v >= manifest::RULES => return Ok(()),
+        Some(_) => {
+            let _ = send(dir, &["shutdown".to_string()], false);
+        }
+        None => {}
     }
     let log = fs::OpenOptions::new()
         .create(true)
@@ -150,6 +170,9 @@ fn handle_conn(stream: UnixStream, tx: Sender<Msg>) {
             }
             "ping" => {
                 let _ = writer.write_all(b"pong\n");
+            }
+            "rules" => {
+                let _ = writer.write_all(format!("rules {}\n", manifest::RULES).as_bytes());
             }
             "status" => {
                 let (rtx, rrx) = mpsc::channel();
@@ -482,7 +505,17 @@ impl Worker {
 
 pub fn serve(root: &Path, dir: &Path, opts: ServeOptions) -> Result<()> {
     manifest::ensure_dir(dir)?;
-    let Some(_daemon_lock) = lock::try_lock(&dir.join(lock::DAEMON_LOCK))? else {
+    // Wait a little for a daemon that was just asked to exit (see
+    // `spawn_detached`) to let go of the lock.
+    let mut daemon_lock = None;
+    for _ in 0..50 {
+        daemon_lock = lock::try_lock(&dir.join(lock::DAEMON_LOCK))?;
+        if daemon_lock.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let Some(_daemon_lock) = daemon_lock else {
         log("another daemon already serves this index");
         return Ok(());
     };
@@ -547,6 +580,16 @@ pub fn serve(root: &Path, dir: &Path, opts: ServeOptions) -> Result<()> {
         last_sym_check: now - Duration::from_secs(60),
     };
     match existing {
+        Some(m) if m.outdated() => {
+            // Built by an older scout under different rules: rebuild. Queries
+            // keep using the old index until the new one is swapped in.
+            log(format!(
+                "index rules {} are older than {}; rebuilding",
+                m.rules,
+                manifest::RULES
+            ));
+            w.rebuild()?
+        }
         Some(m) if m.excludes == excludes => {
             // Startup reconcile: whatever changed while nobody was watching.
             if let Err(e) = w.git_reconcile() {

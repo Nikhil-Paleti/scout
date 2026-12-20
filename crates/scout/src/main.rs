@@ -247,7 +247,13 @@ fn open_index(dir: &Path, root: &Path) -> Result<Index> {
             root.display()
         );
     }
-    Index::open(dir)
+    let index = Index::open(dir)?;
+    if index.manifest.outdated() {
+        // Made by an older scout: the daemon rebuilds it in the background,
+        // and this index answers until the new one is swapped in.
+        start_background_build(root, dir);
+    }
+    Ok(index)
 }
 
 /// Starts the daemon, which builds the index when there is none. One daemon
@@ -352,7 +358,11 @@ fn cmd_search(mut a: Args, prefix: &str) -> Result<u8> {
         }
         None
     } else {
-        Some(open_index(&dir, &root)?)
+        let index = open_index(&dir, &root)?;
+        if index.manifest.outdated() && format != Format::Json {
+            eprintln!("scout: the index is from an older scout; rebuilding it in the background");
+        }
+        Some(index)
     };
     let stdout = io::stdout();
     let out = BufWriter::with_capacity(64 * 1024, stdout.lock());
@@ -596,7 +606,7 @@ pub fn status_json(root: &Path, dir: &Path) -> serde_json::Value {
         "stale_commit": head.is_some() && m.commit != head,
         "symbols": if !m.symbols { "off" } else if i.symbols_ready() { "ready" } else { "indexing" },
         "excludes": m.excludes, "built_at": m.built_at, "updated_at": m.updated_at,
-        "generation": m.generation, "daemon": daemon_status,
+        "generation": m.generation, "outdated": m.outdated(), "daemon": daemon_status,
     })
 }
 
@@ -689,6 +699,9 @@ fn cmd_status(mut a: Args) -> Result<u8> {
             );
             if !m.excludes.is_empty() {
                 println!("excludes:  {}", m.excludes.join(", "));
+            }
+            if m.outdated() {
+                println!("rules:     from an older scout; the daemon rebuilds it");
             }
             let age = manifest::now_secs().saturating_sub(m.updated_at);
             println!("updated:   {}s ago", age);
