@@ -45,7 +45,7 @@ end
 local function files_of(items)
   local out = {}
   for _, it in ipairs(items) do
-    out[#out + 1] = it.file .. (it.pos and (":" .. it.pos[1]) or " [file]")
+    out[#out + 1] = it.file .. (it.pos and (":" .. it.pos[1]) or (it.dir and " [folder]" or " [file]"))
   end
   return out
 end
@@ -67,14 +67,30 @@ p:action("confirm")
 vim.wait(1000, function() return vim.api.nvim_buf_get_name(0):find("draw%.c$") ~= nil end, 20)
 check(vim.api.nvim_buf_get_name(0) == repo .. "/src/widget/draw.c", "confirm opens draw.c")
 
--- Live search: file-name hits first, then lines with positions.
+-- Live search is one box: a name's definitions, file names, folders,
+-- then lines with positions.
 vim.cmd("edit " .. repo .. "/src/a.c")
+p = pickers.live({ search = "draw_wid" })
+items = settle(p)
+paths = files_of(items)
+check(paths[1] == "src/widget/draw.c:1" and items[1].line:find("%[function%]") ~= nil, "live: a name's definition first, got " .. tostring(paths[1]))
+check(#vim.tbl_filter(function(x) return x == "src/widget/draw.c:1" end, paths) == 1, "live: definition line not repeated")
+p:close()
 p = pickers.live({ search = "widget" })
 items = settle(p)
 paths = files_of(items)
-check(paths[1] == "src/widget/draw.c [file]", "live: file-name hit first, got " .. tostring(paths[1]))
-check(has(paths, "src/widget/draw.c:1"), "live: line hit with a position")
-p:close()
+check(
+  vim.deep_equal(vim.list_slice(paths, 1, 3), { "src/widget/draw.c [file]", "src/widget [folder]", "src/widget/draw.c:1" }),
+  "live: file, folder, then lines, got " .. table.concat(paths, ", ")
+)
+-- Picking the folder shows it in the explorer.
+local revealed
+local scout_mod = require("scout")
+local orig_reveal = scout_mod.reveal
+scout_mod.reveal = function(path) revealed = path end
+p.opts.confirm(p, items[2])
+check(vim.wait(1000, function() return revealed ~= nil end, 20) and revealed == repo .. "/src/widget", "live: folder opens in the explorer")
+scout_mod.reveal = orig_reveal
 
 p = pickers.live({ search = "hello_world" })
 items = settle(p)

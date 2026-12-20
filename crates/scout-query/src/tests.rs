@@ -324,6 +324,84 @@ fn ranking_prefers_near_and_penalizes_tests() {
 }
 
 #[test]
+fn one_box_lists_definitions_files_and_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(
+        &root,
+        "launch/pad.go",
+        "package launch\nfunc Countdown() {}\n",
+    );
+    write(
+        &root,
+        "a/caller.go",
+        "package a\nfunc run() { launch.Countdown() }\n",
+    );
+    write(
+        &root,
+        "z/rocket.go",
+        "package z\n\nfunc Launch() {}\nfunc relaunch() { Launch() }\n",
+    );
+    let idx = tempfile::tempdir().unwrap();
+    let build = BuildOptions {
+        symbols: true,
+        inline_symbols: true,
+        ..Default::default()
+    };
+    build_full(&root, idx.path(), &build).unwrap();
+    let index = Index::open(idx.path()).unwrap();
+    let boxed = SearchOptions {
+        threads: 2,
+        boxed: true,
+        ..Default::default()
+    };
+    let mut got = Vec::new();
+    search(&index, &root, "launch", &boxed, &mut |h| {
+        got.push(match h.kind {
+            Some("file") | Some("dir") => format!("{} {}", h.kind.unwrap(), h.path),
+            Some(k) => format!("{} {}:{}", k, h.path, h.line),
+            None => format!("{}:{}", h.path, h.line),
+        });
+        true
+    })
+    .unwrap();
+    // Definitions of names starting with it (any case), the file and
+    // folder named like it, then lines, without the definition line again.
+    assert_eq!(
+        got,
+        vec![
+            "function z/rocket.go:3",
+            "file launch/pad.go",
+            "dir launch",
+            "a/caller.go:2",
+            "launch/pad.go:1",
+            "z/rocket.go:4",
+        ]
+    );
+    // Not boxed: no definitions or folders.
+    let plain = SearchOptions {
+        boxed: false,
+        ..boxed.clone()
+    };
+    let h = hits(&index, &root, "launch", &plain);
+    assert_eq!(h[0], "file launch/pad.go");
+    assert!(h.contains(&"z/rocket.go:3".to_string()));
+    // More than one term: no definition lookup.
+    let mut kinds = Vec::new();
+    search(&index, &root, "launch package", &boxed, &mut |h| {
+        kinds.push(h.kind);
+        true
+    })
+    .unwrap();
+    assert!(
+        !kinds.is_empty()
+            && kinds
+                .iter()
+                .all(|k| matches!(k, None | Some("file") | Some("dir")))
+    );
+}
+
+#[test]
 fn respects_match_cap() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

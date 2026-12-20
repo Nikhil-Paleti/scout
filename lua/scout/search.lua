@@ -22,6 +22,8 @@ function M.cmd(query, opts)
   end
   if opts.contents_only then
     table.insert(cmd, "--no-file-hits")
+  elseif opts.box then
+    table.insert(cmd, "--box")
   end
   if opts.word then
     table.insert(cmd, "-w")
@@ -71,10 +73,14 @@ function M.dir_filter(dir)
   return "file:^" .. esc .. "/ "
 end
 
---- A short label: "[file]" for a file-name hit, "[function]", "[call in main]".
+--- A short label: "[file]" for a file-name hit, "[folder]", "[function]",
+--- "[call in main]".
 function M.note(h)
   if not h.kind or h.kind == "text" then
     return nil
+  end
+  if h.kind == "dir" then
+    return "[folder]"
   end
   if h.kind == "call" and h["in"] and h["in"] ~= vim.NIL then
     return "[call in " .. h["in"] .. "]"
@@ -102,7 +108,7 @@ function M.quickfix(query, opts)
       local h, other = M.decode(line)
       if h then
         local note = M.note(h)
-        if h.kind == "file" then
+        if h.kind == "file" or h.kind == "dir" then
           h.text = ""
         end
         items[#items + 1] = {

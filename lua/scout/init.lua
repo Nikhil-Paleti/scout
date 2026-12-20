@@ -22,7 +22,7 @@ function M.live(opts)
   end
   vim.ui.input({ prompt = "Scout: ", default = opts.search }, function(q)
     if q and q ~= "" then
-      search.quickfix(q, opts)
+      search.quickfix(q, vim.tbl_extend("force", { box = true }, opts))
     end
   end)
 end

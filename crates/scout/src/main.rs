@@ -49,6 +49,7 @@ SEARCH OPTIONS:
   -F, -w            fixed strings, whole words
   -s, -i, -S        case sensitive, ignore case (default), smart case
   --no-file-hits    terms match contents only; no file-name hits
+  --box             one search box: a name's definitions, then file names, then folders, then lines
   --no-filters      the whole query is one regex, no syntax
   --near PATH       rank results near this file first
   --color WHEN      always, never or auto (default; honors NO_COLOR)
@@ -280,6 +281,7 @@ fn cmd_search(mut a: Args, prefix: &str) -> Result<u8> {
     let smart = a.flag(&["--smart-case", "-S"]);
     let no_filters = a.flag(&["--no-filters"]);
     let no_file_hits = a.flag(&["--no-file-hits"]);
+    let boxed = a.flag(&["--box"]);
     let show_stats = a.flag(&["--stats"]);
     let max: Option<usize> = a.parsed(&["--max-count", "--max", "-m"])?;
     let threads: Option<usize> = a.parsed(&["--threads", "-j"])?;
@@ -299,6 +301,7 @@ fn cmd_search(mut a: Args, prefix: &str) -> Result<u8> {
         word,
         filters: !no_filters,
         paths: !no_file_hits && !vimgrep,
+        boxed: boxed && !no_file_hits && !vimgrep,
         case: if sensitive {
             Case::Sensitive
         } else if smart && !insensitive {

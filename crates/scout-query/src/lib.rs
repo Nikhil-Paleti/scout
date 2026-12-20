@@ -52,6 +52,10 @@ pub struct SearchOptions {
     pub max_file_hits: usize,
     /// Cap on bytes of line text returned per hit.
     pub max_line_bytes: usize,
+    /// One search box, as in Code Search: a plain name also lists its
+    /// definitions, then file names, then folders whose name matches,
+    /// before the matching lines.
+    pub boxed: bool,
 }
 
 impl Default for SearchOptions {
@@ -69,6 +73,7 @@ impl Default for SearchOptions {
             paths: true,
             max_file_hits: 50,
             max_line_bytes: 2000,
+            boxed: false,
         }
     }
 }
@@ -96,6 +101,11 @@ pub struct Hit {
 impl Hit {
     pub fn is_file(&self) -> bool {
         self.kind == Some("file")
+    }
+
+    /// A file-name or folder hit: a path, no line.
+    pub fn is_name(&self) -> bool {
+        matches!(self.kind, Some("file") | Some("dir"))
     }
 }
 
@@ -661,8 +671,35 @@ pub fn search(
             .collect()
     });
     let cands: Vec<(u32, String)> = per_seg.into_iter().flatten().collect();
+    let mut defs: HashSet<(String, u64)> = HashSet::new();
+    let one_name = match parsed.terms.as_slice() {
+        [t] if t.kind == TermKind::Text && symbols::is_ident(&t.pattern) => Some(&t.pattern),
+        _ => None,
+    };
+    if let (true, true, Some(name)) = (opts.boxed, index.manifest.symbols, one_name) {
+        // A name typed alone: its definitions first, best match first.
+        let sq = filters::parse(&format!("sym:{}", name))?;
+        let sc = compile_parsed(&sq, opts)?;
+        let sopts = SearchOptions {
+            max_matches: MAX_BOX_DEFS.min(opts.max_matches),
+            ..opts.clone()
+        };
+        let mut stop = false;
+        let st = symbols::search_prefix(index, root, &sq, &sc, &sopts, &mut |h| {
+            defs.insert((h.path.clone(), h.line));
+            stop = !emit(h);
+            !stop
+        })?;
+        stats.matches += st.matches;
+        stats.first_hit = st.first_hit;
+        if stop || stats.matches >= opts.max_matches {
+            stats.truncated = stats.matches >= opts.max_matches;
+            stats.total_time = t0.elapsed();
+            return Ok(stats);
+        }
+    }
     run(
-        root, cands, &compiled, opts, &pool, &mut stats, t0, false, emit,
+        root, cands, &compiled, opts, &pool, &mut stats, t0, false, &defs, emit,
     );
     Ok(stats)
 }
@@ -699,7 +736,16 @@ pub fn search_unindexed(
         .collect();
     stats.live_files = paths.len() as u64;
     run(
-        root, cands, &compiled, opts, &pool, &mut stats, t0, true, emit,
+        root,
+        cands,
+        &compiled,
+        opts,
+        &pool,
+        &mut stats,
+        t0,
+        true,
+        &HashSet::new(),
+        emit,
     );
     Ok(stats)
 }
@@ -734,6 +780,67 @@ fn file_rank(c: &Compiled, path: &str, near: Option<&str>) -> (u32, u32, usize) 
     (u32::from(!in_base), path_rank(path, near), path.len())
 }
 
+/// Most definitions and folders one search box shows.
+const MAX_BOX_DEFS: usize = 10;
+const MAX_BOX_DIRS: usize = 5;
+
+/// Folders holding the path-matching files whose own name matches a term
+/// (and whose path matches them all), nearest and shortest first.
+fn folder_hits(c: &Compiled, files: &[((u32, u32, usize), &str)], near: Option<&str>) -> Vec<Hit> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    for (_, p) in files {
+        let mut cur = *p;
+        while let Some(i) = cur.rfind('/') {
+            cur = &cur[..i];
+            if !seen.insert(cur) {
+                break;
+            }
+        }
+    }
+    let matches = |i: usize, s: &str| {
+        c.terms[i]
+            .path
+            .as_ref()
+            .is_some_and(|m| m.is_match(s.as_bytes()).unwrap_or(false))
+    };
+    let mut dirs: Vec<((u32, usize), &str)> = seen
+        .into_iter()
+        .filter(|d| {
+            let base = d.rsplit('/').next().unwrap_or(d);
+            c.positive_path.iter().all(|&i| matches(i, d))
+                && c.positive_path
+                    .iter()
+                    .any(|&i| c.terms[i].kind == TermKind::Text && matches(i, base))
+        })
+        .map(|d| ((path_rank(&format!("{}/x", d), near), d.len()), d))
+        .collect();
+    dirs.sort();
+    dirs.into_iter()
+        .take(MAX_BOX_DIRS)
+        .map(|(_, d)| {
+            let mut ranges = Vec::new();
+            for &i in &c.positive_path {
+                if let Some(m) = &c.terms[i].path {
+                    let _ = m.find_iter(d.as_bytes(), |mt| {
+                        ranges.push((mt.start(), mt.end()));
+                        true
+                    });
+                }
+            }
+            Hit {
+                path: d.to_string(),
+                line: 1,
+                col: 1,
+                text: Vec::new(),
+                ranges: merge(ranges),
+                kind: Some("dir"),
+                symbol: None,
+                container: None,
+            }
+        })
+        .collect()
+}
+
 struct FileResult {
     hits: Vec<Hit>,
     searched: bool,
@@ -749,6 +856,7 @@ fn run(
     stats: &mut SearchStats,
     t0: Instant,
     read_whole: bool,
+    defs: &HashSet<(String, u64)>,
     emit: &mut dyn FnMut(&Hit) -> bool,
 ) {
     stats.candidates = cands.len();
@@ -761,13 +869,16 @@ fn run(
 
     // Shown hits, in order; false once the caller or the cap says stop.
     let mut push = |h: &Hit, stats: &mut SearchStats, matched: &mut HashSet<String>| -> bool {
+        if !h.is_name() && defs.contains(&(h.path.clone(), h.line)) {
+            return true; // Already listed as a definition.
+        }
         if stats.matches >= max {
             stats.truncated = true;
             return false;
         }
         stats.first_hit.get_or_insert_with(|| t0.elapsed());
         stats.matches += 1;
-        if h.is_file() {
+        if h.is_name() {
             stats.file_hits += 1;
         }
         if !matched.contains(&h.path) {
@@ -851,6 +962,14 @@ fn run(
         }
         if !lines_wanted && start < fc.len() && shown >= file_cap {
             stats.truncated = true;
+        }
+        if opts.boxed && !stop {
+            for h in folder_hits(c, &fc, opts.near.as_deref()) {
+                if !push(&h, stats, &mut matched) {
+                    stop = true;
+                    break;
+                }
+            }
         }
     }
 

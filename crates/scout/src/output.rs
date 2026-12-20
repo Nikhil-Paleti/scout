@@ -108,10 +108,10 @@ impl<W: Write> Printer<W> {
                 }
                 Ok(())
             }
-            Format::Json if h.is_file() => {
+            Format::Json if h.is_name() => {
                 let v = json!({
                     "type": "hit",
-                    "kind": "file",
+                    "kind": h.kind,
                     "path": h.path,
                     "line": 1,
                     "col": 1,
@@ -120,7 +120,7 @@ impl<W: Write> Printer<W> {
                 });
                 writeln!(self.out, "{}", v)
             }
-            Format::Text if h.is_file() => {
+            Format::Text if h.is_name() => {
                 self.flush_after(None)?;
                 if self.printed_any && self.before + self.after > 0 {
                     writeln!(self.out, "--")?;
@@ -142,9 +142,11 @@ impl<W: Write> Printer<W> {
                         at = e;
                     }
                     self.out.write_all(&p[at..])?;
-                    writeln!(self.out, "{RESET}  {DIM}[file]{RESET}")
+                    let tag = if h.is_file() { "[file]" } else { "[folder]" };
+                    writeln!(self.out, "{RESET}  {DIM}{tag}{RESET}")
                 } else {
-                    writeln!(self.out, "{}  [file]", h.path)
+                    let tag = if h.is_file() { "[file]" } else { "[folder]" };
+                    writeln!(self.out, "{}  {}", h.path, tag)
                 }
             }
             Format::Json => {

@@ -13,7 +13,7 @@ Needs [snacks.nvim](https://github.com/folke/snacks.nvim) for pickers; without i
 
 | Command | Does |
 |---|---|
-| `:ScoutLive [q]` | live search ([syntax](syntax.md)) |
+| `:ScoutLive [q]` | live search ([syntax](syntax.md)): a name's definitions, file names and folders first, then lines |
 | `:ScoutDir [q]` | live search in the current file's directory |
 | `:ScoutFiles [q]` | find files by name |
 | `:ScoutFolders [q]` | find a folder by name, show it in the snacks explorer |

@@ -16,7 +16,7 @@ use scout_index::Index;
 use crate::filters::{Parsed, SymMode};
 use crate::{has_upper, Case, Compiled, Hit, SearchOptions, SearchStats};
 
-fn is_ident(s: &str) -> bool {
+pub(crate) fn is_ident(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '$')
@@ -68,6 +68,10 @@ fn kind_rank(k: Kind) -> u32 {
     }
 }
 
+/// Candidates one segment gives a prefix search, so a short prefix of a
+/// common name stays cheap.
+const PREFIX_CAP: usize = 2000;
+
 struct Found {
     score: (u32, u32, u32),
     path: String,
@@ -86,6 +90,44 @@ pub(crate) fn search(
     parsed: &Parsed,
     compiled: &Compiled,
     opts: &SearchOptions,
+    emit: &mut dyn FnMut(&Hit) -> bool,
+) -> Result<SearchStats> {
+    search_with(index, root, parsed, compiled, opts, false, emit)
+}
+
+/// Definitions whose names start with `parsed.name` as typed or in lower,
+/// Capitalized or UPPER case: binary searches over the sorted names rather
+/// than a scan of them all, so the search box can ask on every keystroke.
+pub(crate) fn search_prefix(
+    index: &Index,
+    root: &Path,
+    parsed: &Parsed,
+    compiled: &Compiled,
+    opts: &SearchOptions,
+    emit: &mut dyn FnMut(&Hit) -> bool,
+) -> Result<SearchStats> {
+    search_with(index, root, parsed, compiled, opts, true, emit)
+}
+
+/// Case variants of a name: as typed, lower, Capitalized, UPPER.
+fn variants(n: &str) -> Vec<String> {
+    let mut cap = n.to_lowercase();
+    if let Some(f) = cap.get(..1) {
+        cap = f.to_uppercase() + &cap[1..];
+    }
+    let mut keys = vec![n.to_string(), n.to_lowercase(), cap, n.to_uppercase()];
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+fn search_with(
+    index: &Index,
+    root: &Path,
+    parsed: &Parsed,
+    compiled: &Compiled,
+    opts: &SearchOptions,
+    prefix_only: bool,
     emit: &mut dyn FnMut(&Hit) -> bool,
 ) -> Result<SearchStats> {
     let t0 = Instant::now();
@@ -145,6 +187,11 @@ pub(crate) fn search(
     stats.plan_time = t0.elapsed();
 
     let want_calls = mode == SymMode::Calls;
+    let keys = if prefix_only {
+        variants(name)
+    } else {
+        Vec::new()
+    };
     let lower = name.to_lowercase();
     let near = opts.near.as_deref();
     let cap = 200_000usize;
@@ -195,6 +242,19 @@ pub(crate) fn search(
                     }
                 }
             };
+            if prefix_only {
+                for k in &keys {
+                    let mut nid = sf.lower_bound(k.as_bytes());
+                    while nid < sf.num_names()
+                        && sf.name(nid).starts_with(k.as_bytes())
+                        && out.len() < PREFIX_CAP
+                    {
+                        visit(nid, &mut out);
+                        nid += 1;
+                    }
+                }
+                return out;
+            }
             match &name_re {
                 None => {
                     if let Some(nid) = sf.find(name.as_bytes()) {
