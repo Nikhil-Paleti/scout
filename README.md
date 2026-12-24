@@ -1,7 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/scout-dark.svg">
-  <img src="docs/logo/scout.svg" alt="" width="72">
-</picture>
+<img src="docs/logo/icon.svg" alt="" width="72">
 
 # scout
 
